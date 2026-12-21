@@ -5,6 +5,7 @@
 - **Subject:** The Turkish War of Independence, after the First World War.
 - **Genre:** Map-based 4X-style strategy game.
 - **Time model:** Real-time.
+- **Start date:** May 1919, when Atatürk lands at Samsun. Starting province owners follow historical maps of that moment.
 
 ## Player
 
@@ -23,6 +24,7 @@
   - **Natural:** rivers, mountains & passes, terrain types, seas & coastline.
   - **Man-made:** railways, roads, ports, cities.
   - **Other:** telegraph lines, resources, fortifications.
+- **Factions on the map:** Provinces are coloured by the faction that owns them. Faction names are printed on the map like country names.
 - **Look:** 2D, classical map look. No 3D models.
 
 ## Technology

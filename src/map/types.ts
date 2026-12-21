@@ -14,11 +14,12 @@ export interface ProvinceData {
   id: string;
   name: string;
   seed: [number, number];
+  /** Today's country the province's seed lies in (Natural Earth code, e.g. 'TUR'); null if unknown. */
+  country: string | null;
   area: number;
   label: Point;
   labelRadius: number;
   neighbors: string[];
-  colorIndex: number;
   polygons: Polygon[];
 }
 
@@ -42,7 +43,6 @@ export interface NeutralRegionData {
 export interface MapData {
   meta: {
     projection: { lon0: number; lat0: number; unitsPerDegree: number; cosLat0: number };
-    paletteSize: number;
   };
   view: Rect;
   data: Rect;

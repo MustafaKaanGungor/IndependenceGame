@@ -22,6 +22,7 @@ import { Delaunay } from 'd3-delaunay';
 import polygonClipping from 'polygon-clipping';
 import polylabel from 'polylabel';
 import { PLAYABLE } from './province-seeds.mjs';
+import { fitCurvedLabel } from '../src/map/curvedLabel.ts';
 import { PLAYABLE_COUNTRIES, NEUTRAL_REGIONS, LABEL_OPTIONS, REAL_PROVINCE_COUNTRIES } from './countries.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -42,7 +43,6 @@ const VIEW_BOX = { lonMin: 19.3, lonMax: 50.5, latMin: 29.6, latMax: 44.3 };
 const SIMPLIFY_MIN_WEIGHT = 2e-6; // Visvalingam area threshold in degrees²
 const MIN_POLYGON_AREA = 15; // map units² (~18 km²) — smaller islands are dropped
 const MIN_BORDER_LENGTH = 0.5; // map units — shorter shared borders don't count as neighbours
-const PALETTE_SIZE = 5;
 // Wavy borders: each shared edge is bent by recursive midpoint displacement.
 const WAVY_AMPLITUDE = 0.15; // max sideways offset as a fraction of the segment length, per level
 const WAVY_MIN_SEGMENT = 3; // map units — stop subdividing below this length
@@ -301,7 +301,7 @@ const admin1 = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/ne_10m_admin_1.g
   .features.filter((f) => f.geometry && REAL_PROVINCE_COUNTRIES.includes(f.properties.adm0_a3))
   .map((f) => {
     const polys = projectPolys(f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates);
-    return { name: f.properties.name, polys, bbox: bboxOf(polys) };
+    return { name: f.properties.name, country: f.properties.adm0_a3, polys, bbox: bboxOf(polys) };
   });
 
 // Snap to a fine grid first: the clipping library is unreliable with nearly-equal points.
@@ -387,6 +387,7 @@ const seeds = PLAYABLE.map(([name, lon, lat]) => ({ name, lon, lat, pos: project
 }
 
 const groups = pieces.map(() => []);
+const seedPiece = []; // seed index → piece index
 for (let i = 0; i < seeds.length; i++) {
   const [x, y] = seeds[i].pos;
   let g = pieces.findIndex((piece) => pointInPolygon(x, y, piece.poly));
@@ -402,6 +403,7 @@ for (let i = 0; i < seeds.length; i++) {
     else console.log(`  snapped "${seeds[i].name}" to nearest playable land (${dist.toFixed(1)} units)`);
   }
   groups[g].push(i);
+  seedPiece[i] = g;
 }
 
 // ---------- 3. Province polygons & borders ----------
@@ -606,11 +608,12 @@ seeds.forEach((s, i) => {
     id: slug(s.name),
     name: s.name,
     seed: [s.lon, s.lat],
+    // Today's country the seed lies in (Natural Earth adm0_a3 code), e.g. 'TUR'.
+    country: admin1[pieces[seedPiece[i]].unit]?.country ?? null,
     area: Math.round(polys.reduce((sum, poly) => sum + polygonArea(poly), 0)),
     label: [round(label[0]), round(label[1])],
     labelRadius: round(label.distance),
     neighbors: [],
-    colorIndex: 0,
     polygons: roundPolys(polys),
   });
 });
@@ -662,11 +665,10 @@ for (const [name, polys] of regions) {
 }
 
 /**
- * Fit a gently curved text path through a polygon.
+ * Fit a gently curved text path through a polygon (see src/map/curvedLabel.ts).
  * Returns { path: [[x,y],...], size } (font size in map units) or null.
  */
 function curvedLabel(poly, text) {
-  // 1. Sample points inside the polygon on a grid.
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const [x, y] of poly[0]) {
     if (x < minX) minX = x; if (x > maxX) maxX = x;
@@ -677,132 +679,9 @@ function curvedLabel(poly, text) {
   for (let y = minY + step / 2; y < maxY; y += step) {
     for (let x = minX + step / 2; x < maxX; x += step) if (pointInPolygon(x, y, poly)) pts.push([x, y]);
   }
-  if (pts.length < 30) return null;
-
-  // 2. Main axis of the shape (principal component).
-  const mx = pts.reduce((a, p) => a + p[0], 0) / pts.length;
-  const my = pts.reduce((a, p) => a + p[1], 0) / pts.length;
-  let sxx = 0, syy = 0, sxy = 0;
-  for (const [x, y] of pts) {
-    sxx += (x - mx) ** 2; syy += (y - my) ** 2; sxy += (x - mx) * (y - my);
-  }
-  const angle = 0.5 * Math.atan2(2 * sxy, sxx - syy);
-  let ux = Math.cos(angle), uy = Math.sin(angle);
-  // Read left-to-right; near-vertical names read bottom-to-top.
-  if (Math.abs(ux) >= 0.2 ? ux < 0 : uy < 0) { ux = -ux; uy = -uy; }
-  const vx = -uy, vy = ux;
-
-  // 3. Slice the shape across the axis: centre and thickness of each slice.
-  const ts = pts.map(([x, y]) => x * ux + y * uy);
-  const ss = pts.map(([x, y]) => x * vx + y * vy);
-  const tMin = Math.min(...ts), tMax = Math.max(...ts);
-  const BINS = 24;
-  const binW = (tMax - tMin) / BINS;
-  const bins = Array.from({ length: BINS }, () => ({ n: 0, sum: 0 }));
-  ts.forEach((t, i) => {
-    const b = Math.min(BINS - 1, Math.floor((t - tMin) / binW));
-    bins[b].n++;
-    bins[b].sum += ss[i];
-  });
-  const thick = bins.map((b) => b.n * step * step / binW); // slice area / slice width
-  const maxThick = Math.max(...thick);
-  // Longest run of slices that are reasonably thick.
-  let best = [0, -1], cur = 0;
-  for (let i = 0; i < BINS; i++) {
-    if (thick[i] >= 0.4 * maxThick) {
-      if (i - cur > best[1] - best[0]) best = [cur, i];
-    } else cur = i + 1;
-  }
-  const run = [];
-  for (let i = best[0]; i <= best[1]; i++) run.push({ t: tMin + (i + 0.5) * binW, s: bins[i].sum / bins[i].n, w: thick[i] });
-  if (run.length < 3) return null;
-
-  // 4. Fit a parabola s(t) through the slice centres for a smooth bend.
-  const t0 = (run[0].t + run.at(-1).t) / 2;
-  const fit = fitQuadratic(run.map((r) => [r.t - t0, r.s]), run.map((r) => r.w));
-  const span = (run.at(-1).t - run[0].t + binW) * 0.82;
-  const avgThick = run.reduce((a, r) => a + r.w, 0) / run.length;
-
-  // 5. Size the text: as big as the shape allows, letters spread along the path.
-  const chars = [...text].length;
-  const ADVANCE = 0.68; // average glyph advance per font size (uppercase, serif, with spacing)
-  let size = Math.min(avgThick * 0.45, span / (chars * ADVANCE));
-  let length = Math.min(span, size * chars * ADVANCE * 2.2); // don't spread letters too far apart
-  size = Math.max(size, 4);
-
-  const path = [];
-  const SAMPLES = 24;
-  for (let i = 0; i <= SAMPLES; i++) {
-    const t = -length / 2 + (length * i) / SAMPLES;
-    const sv = fit(t);
-    const tt = t + t0;
-    path.push([round(tt * ux + sv * vx), round(tt * uy + sv * vy)]);
-  }
-  return { path, size: round(size) };
+  const label = fitCurvedLabel(pts, step, text);
+  return label && { path: label.path.map(([x, y]) => [round(x), round(y)]), size: round(label.size) };
 }
-
-/** Weighted least-squares parabola through [x, y] points; returns x → y. */
-function fitQuadratic(points, weights) {
-  // Normal equations for y = a + b x + c x²
-  const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  const r = [0, 0, 0];
-  points.forEach(([x, y], i) => {
-    const w = weights[i];
-    const v = [1, x, x * x];
-    for (let a = 0; a < 3; a++) {
-      r[a] += w * v[a] * y;
-      for (let b = 0; b < 3; b++) m[a][b] += w * v[a] * v[b];
-    }
-  });
-  const [a, b, c] = solve3(m, r);
-  // Keep the bend gentle: limit curvature relative to the label length.
-  const halfLen = Math.max(...points.map(([x]) => Math.abs(x))) || 1;
-  const maxC = 0.35 / halfLen;
-  const cc = Math.max(-maxC, Math.min(maxC, c));
-  return (x) => a + b * x + cc * x * x;
-}
-
-function solve3(m, r) {
-  const A = m.map((row, i) => [...row, r[i]]);
-  for (let i = 0; i < 3; i++) {
-    let p = i;
-    for (let k = i + 1; k < 3; k++) if (Math.abs(A[k][i]) > Math.abs(A[p][i])) p = k;
-    [A[i], A[p]] = [A[p], A[i]];
-    if (Math.abs(A[i][i]) < 1e-12) return [r[0] / (m[0][0] || 1), 0, 0];
-    for (let k = 0; k < 3; k++) {
-      if (k === i) continue;
-      const f = A[k][i] / A[i][i];
-      for (let j = i; j < 4; j++) A[k][j] -= f * A[i][j];
-    }
-  }
-  return [A[0][3] / A[0][0], A[1][3] / A[1][1], A[2][3] / A[2][2]];
-}
-
-// DSatur colouring so neighbouring provinces get different tints:
-// always colour the province with the most differently-coloured neighbours next.
-const usage = new Array(PALETTE_SIZE).fill(0);
-const colored = new Map(); // id → colour
-let conflicts = 0;
-while (colored.size < provinces.length) {
-  let best = null;
-  let bestSat = -1;
-  for (const pr of provinces) {
-    if (colored.has(pr.id)) continue;
-    const sat = new Set(pr.neighbors.filter((n) => colored.has(n)).map((n) => colored.get(n))).size;
-    if (sat > bestSat || (sat === bestSat && pr.neighbors.length > best.neighbors.length)) {
-      best = pr;
-      bestSat = sat;
-    }
-  }
-  const taken = new Set(best.neighbors.filter((n) => colored.has(n)).map((n) => colored.get(n)));
-  const allowed = [...Array(PALETTE_SIZE).keys()].filter((c) => !taken.has(c));
-  if (!allowed.length) conflicts++;
-  const pick = (allowed.length ? allowed : [...Array(PALETTE_SIZE).keys()]).sort((x, y) => usage[x] - usage[y])[0];
-  colored.set(best.id, pick);
-  best.colorIndex = pick;
-  usage[pick]++;
-}
-if (conflicts) console.warn(`  colouring: ${conflicts} province(s) share a colour with a neighbour`);
 
 const dataMin = project(DATA_BOX.lonMin, DATA_BOX.latMin);
 const dataMax = project(DATA_BOX.lonMax, DATA_BOX.latMax);
@@ -812,7 +691,6 @@ const out = {
     generated: new Date().toISOString(),
     source: 'Natural Earth 1:10m countries via world-atlas (public domain); modern borders',
     projection: { type: 'equirectangular', lon0: LON0, lat0: LAT0, unitsPerDegree: K, cosLat0: COS0 },
-    paletteSize: PALETTE_SIZE,
   },
   view: { minX: round(viewMin[0]), minY: round(viewMin[1]), maxX: round(viewMax[0]), maxY: round(viewMax[1]) },
   data: { minX: round(dataMin[0]), minY: round(dataMin[1]), maxX: round(dataMax[0]), maxY: round(dataMax[1]) },

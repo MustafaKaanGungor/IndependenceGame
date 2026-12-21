@@ -1,4 +1,5 @@
 import type { CameraController } from './CameraController';
+import type { CurvedLabel } from './curvedLabel';
 import { project, type MapData, type Point } from './types';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -34,6 +35,9 @@ const SEA_NAMES: SeaName[] = [
 export class MapNames {
   private readonly group: SVGGElement;
   private readonly defs: SVGDefsElement;
+  /** Faction names, drawn above everything else; replaced when ownership changes. */
+  private readonly factionGroup: SVGGElement;
+  private factionPaths: SVGPathElement[] = [];
   private pathCount = 0;
 
   constructor(
@@ -45,17 +49,18 @@ export class MapNames {
     svg.classList.add('country-labels');
     this.defs = document.createElementNS(SVG_NS, 'defs');
     this.group = document.createElementNS(SVG_NS, 'g');
+    this.factionGroup = document.createElementNS(SVG_NS, 'g');
     svg.append(this.defs, this.group);
     container.appendChild(svg);
 
     for (const region of data.neutralRegions) {
-      if (region.label) this.addCurvedText(region.label.path, region.name, region.label.size, 'country-name');
+      if (region.label) this.addCurvedText(this.group, region.label.path, region.name, region.label.size, 'country-name');
     }
 
     for (const sea of SEA_NAMES) {
       if ('path' in sea) {
         const pts = sea.path.map(([lon, lat]) => project(data, lon, lat));
-        this.addCurvedText(pts, sea.name, sea.size, 'sea-name');
+        this.addCurvedText(this.group, pts, sea.name, sea.size, 'sea-name');
         continue;
       }
       const [x, y] = project(data, sea.lon, sea.lat);
@@ -73,6 +78,14 @@ export class MapNames {
       text.textContent = sea.name.toLocaleUpperCase('tr');
       this.group.appendChild(text);
     }
+    this.group.appendChild(this.factionGroup);
+  }
+
+  /** Replace the faction names (curves and sizes in map units). */
+  setFactionNames(names: (CurvedLabel & { name: string })[]): void {
+    this.factionGroup.replaceChildren();
+    for (const path of this.factionPaths) path.remove();
+    this.factionPaths = names.map((n) => this.addCurvedText(this.factionGroup, n.path, n.name, n.size, 'faction-name'));
   }
 
   /** Follow the camera; call when it moves. */
@@ -86,7 +99,7 @@ export class MapNames {
    * Text along a smooth curve through `points` (map units). The font is `size`
    * (map units), shrunk if the name would not fit; letters are spread to fill the curve.
    */
-  private addCurvedText(points: Point[], label: string, size: number, className: string): void {
+  private addCurvedText(parent: SVGGElement, points: Point[], label: string, size: number, className: string): SVGPathElement {
     const id = `map-name-path-${this.pathCount++}`;
     const path = document.createElementNS(SVG_NS, 'path');
     path.id = id;
@@ -103,7 +116,7 @@ export class MapNames {
     const name = label.toLocaleUpperCase('tr');
     textPath.textContent = name;
     text.appendChild(textPath);
-    this.group.appendChild(text);
+    parent.appendChild(text);
 
     const pathLength = path.getTotalLength();
     text.setAttribute('font-size', '100');
@@ -114,6 +127,7 @@ export class MapNames {
     const spacing = chars > 1 ? Math.min(Math.max(free / (chars - 1), 0), font * 0.9) : 0;
     text.setAttribute('font-size', font.toFixed(1));
     text.setAttribute('letter-spacing', spacing.toFixed(1));
+    return path;
   }
 }
 

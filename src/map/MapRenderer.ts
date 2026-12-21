@@ -3,14 +3,13 @@ import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { MapData, Polygon, ProvinceData } from './types';
+import type { BorderData, MapData, Polygon, ProvinceData } from './types';
 
 /** Classical atlas colours. */
 export const MAP_STYLE = {
   sea: '#b9cdcc',
   seaHalo: '#7f9fa3',
   neutralLand: '#d9d0bd',
-  provincePalette: ['#e8c9a0', '#e2d69c', '#c8d5a2', '#dfb7a6', '#cfc1d8'],
   internalBorder: '#8b6d4c',
   frontierBorder: '#5b4630',
   countryBorderBand: '#9b4a32',
@@ -35,7 +34,10 @@ export class MapRenderer {
   private readonly zoomScaledLines: { material: LineMaterial; mapUnits: number; minPx: number; maxPx: number }[] = [];
   private readonly provinces = new Map<string, ProvinceVisual>();
   private selectionOutline: LineSegments2 | null = null;
+  /** Borders between provinces of different owners. */
+  private frontierLines: LineSegments2[] = [];
   private hoveredId: string | null = null;
+  private resolution: THREE.Vector2 | null = null;
   private selectedId: string | null = null;
 
   constructor(private readonly data: MapData) {
@@ -48,6 +50,7 @@ export class MapRenderer {
 
   /** Line widths are in pixels, so line materials need the viewport size. */
   setViewportSize(width: number, height: number): void {
+    this.resolution = new THREE.Vector2(width, height);
     for (const m of this.lineMaterials) m.resolution.set(width, height);
   }
 
@@ -56,6 +59,31 @@ export class MapRenderer {
     for (const l of this.zoomScaledLines) {
       l.material.linewidth = THREE.MathUtils.clamp(l.mapUnits * zoom, l.minPx, l.maxPx);
     }
+  }
+
+  /** Fill colour of a province (its owner's colour). */
+  setProvinceColor(id: string, color: string): void {
+    const v = this.provinces.get(id);
+    if (!v) return;
+    v.baseColor.set(color);
+    this.refreshProvinceColor(id);
+  }
+
+  /** Draw the borders for which `isFrontier` is true like country borders (e.g. between factions). */
+  setFrontiers(isFrontier: (border: BorderData) => boolean): void {
+    for (const l of this.frontierLines) {
+      this.scene.remove(l);
+      l.geometry.dispose();
+      l.material.dispose();
+      this.lineMaterials.splice(this.lineMaterials.indexOf(l.material), 1);
+    }
+    const segs: number[] = [];
+    for (const b of this.data.borders) {
+      if (!isFrontier(b)) continue;
+      for (const [x1, y1, x2, y2] of b.segments) segs.push(x1, y1, 0, x2, y2, 0);
+    }
+    this.frontierLines = segs.length ? this.makeCountryBorder(segs) : [];
+    if (this.resolution) for (const l of this.frontierLines) l.material.resolution.copy(this.resolution);
   }
 
   setHovered(id: string | null): void {
@@ -106,7 +134,8 @@ export class MapRenderer {
   private buildProvinces(): void {
     for (const p of this.data.provinces) {
       const geometry = mergeGeometries(p.polygons.map(polygonToGeometry));
-      const baseColor = new THREE.Color(MAP_STYLE.provincePalette[p.colorIndex % MAP_STYLE.provincePalette.length]);
+      // Set by the owner's colour (setProvinceColor).
+      const baseColor = new THREE.Color(MAP_STYLE.neutralLand);
       const mesh = this.addFlatMesh(geometry, baseColor, LAYER.provinces);
       mesh.userData.provinceId = p.id;
       this.provinces.set(p.id, { data: p, mesh, material: mesh.material as THREE.MeshBasicMaterial, baseColor });
@@ -121,9 +150,15 @@ export class MapRenderer {
     const countries: number[] = [];
     for (const [x1, y1, x2, y2] of this.data.countryBorders) countries.push(x1, y1, 0, x2, y2, 0);
     this.makeLines(internal, { color: MAP_STYLE.internalBorder, width: 1, opacity: 0.75, order: LAYER.borders });
-    // Country borders: a soft wide band under a firm line, like an old atlas.
-    this.makeLines(countries, { color: MAP_STYLE.countryBorderBand, width: 6, opacity: 0.25, order: LAYER.borders });
-    this.makeLines(countries, { color: MAP_STYLE.frontierBorder, width: 1.8, opacity: 0.9, order: LAYER.borders });
+    this.makeCountryBorder(countries);
+  }
+
+  /** A soft wide band under a firm line, like an old atlas. */
+  private makeCountryBorder(segs: number[]): LineSegments2[] {
+    return [
+      this.makeLines(segs, { color: MAP_STYLE.countryBorderBand, width: 6, opacity: 0.25, order: LAYER.borders }),
+      this.makeLines(segs, { color: MAP_STYLE.frontierBorder, width: 1.8, opacity: 0.9, order: LAYER.borders }),
+    ];
   }
 
   private buildCoast(): void {

@@ -6,6 +6,8 @@ import { CameraController } from './map/CameraController';
 import { ProvincePicker } from './map/ProvincePicker';
 import { MapLabels } from './map/MapLabels';
 import { MapNames } from './map/MapNames';
+import { FACTIONS, startingOwners } from './game/factions';
+import { factionNames } from './game/factionNames';
 
 async function main(): Promise<void> {
   const app = document.getElementById('app')!;
@@ -34,6 +36,16 @@ async function main(): Promise<void> {
   const picker = new ProvincePicker(data);
   const mapNames = new MapNames(labelLayer, data, controller);
   const labels = new MapLabels(labelLayer, data, controller);
+
+  // ---------- Factions ----------
+  const factionsById = new Map(FACTIONS.map((f) => [f.id, f]));
+  const owners = startingOwners(data.provinces);
+  function showOwnership(): void {
+    for (const p of data.provinces) map.setProvinceColor(p.id, factionsById.get(owners.get(p.id)!)!.color);
+    map.setFrontiers((b) => owners.get(b.a) !== owners.get(b.b));
+    mapNames.setFactionNames(factionNames(data, picker, FACTIONS, owners));
+  }
+  showOwnership();
 
   let selected: ProvinceData | null = null;
   let hovered: ProvinceData | null = null;
@@ -78,6 +90,7 @@ async function main(): Promise<void> {
         <button class="close" title="Close (Esc)">×</button>
       </header>
       <dl>
+        <dt>Owner</dt><dd>${factionsById.get(owners.get(p.id)!)!.name}</dd>
         <dt>Area</dt><dd>${Math.round(p.area * 1.235).toLocaleString('en')} km² (approx.)</dd>
         <dt>Position</dt><dd>${p.seed[1].toFixed(2)}° N, ${p.seed[0].toFixed(2)}° E</dd>
       </dl>

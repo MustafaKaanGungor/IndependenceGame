@@ -101,6 +101,12 @@ body {
   opacity: 0.85;
 }
 
+.faction-name {
+  font-family: var(--serif);
+  fill: #3f2f20;
+  opacity: 0.72;
+}
+
 .sea-name {
   font-family: var(--serif);
   font-style: italic;
