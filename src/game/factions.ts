@@ -8,8 +8,6 @@ export interface Faction {
   color: string;
   /** The player's faction. */
   player?: boolean;
-  /** Its name is already printed as an outside country, so no faction name is drawn. */
-  noLabel?: boolean;
 }
 
 /** Factions on the map. Colours follow old atlas conventions (e.g. British pink). */
@@ -24,8 +22,6 @@ export const FACTIONS: Faction[] = [
   { id: 'gurcu', name: 'Gürcistan', color: '#cdb0d9' },
   { id: 'azeri', name: 'Azerbaycan', color: '#8fc4bc' },
   { id: 'arap', name: 'Arap Hükümeti', color: '#dccf98' },
-  // Western Thrace was still Bulgarian in May 1919.
-  { id: 'bulgar', name: 'Bulgaristan', color: '#d9d0bd', noLabel: true },
 ];
 
 /** Starting owner by today's country (Natural Earth code). */
@@ -53,10 +49,11 @@ const START_OVERRIDES: Record<string, string> = {
   // Istanbul government: the capital and Eastern Thrace (Istanbul itself under Allied occupation).
   istanbul: 'osmanli', catalca: 'osmanli', izmit: 'osmanli',
   edirne: 'osmanli', kirklareli: 'osmanli', tekirdag: 'osmanli', luleburgaz: 'osmanli', kesan: 'osmanli',
-  // Western Thrace: Bulgarian until the Treaty of Neuilly (Nov 1919).
-  gumulcine: 'bulgar', dedeagac: 'bulgar', iskece: 'bulgar',
-  // Greek landing at İzmir, 15 May 1919. Imbros held by Greece since 1912.
-  izmir: 'yunan', imroz: 'yunan',
+  // Western Thrace: French at the start by design (historically Bulgarian until Oct 1919).
+  // A later event hands it to Greece; see GDD.md, Decisions and Events.
+  gumulcine: 'fransiz', dedeagac: 'fransiz', iskece: 'fransiz',
+  // Greek landing at İzmir, 15 May 1919, with the Çeşme peninsula behind it. Imbros held by Greece since 1912.
+  izmir: 'yunan', cesme: 'yunan', imroz: 'yunan',
   // Italian landings: Antalya (Mar 1919) and the south-west coast (Apr–May 1919). Dodecanese since 1912.
   antalya: 'italyan', kas: 'italyan', fethiye: 'italyan', marmaris: 'italyan', milas: 'italyan', kusadasi: 'italyan',
   rodos: 'italyan', istankoy: 'italyan',

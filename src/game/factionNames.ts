@@ -20,7 +20,6 @@ export function factionNames(
   const byId = new Map(data.provinces.map((p) => [p.id, p]));
   const out: FactionName[] = [];
   for (const f of factions) {
-    if (f.noLabel) continue;
     const block = largestBlock(data.provinces.filter((p) => owners.get(p.id) === f.id), byId, owners);
     if (!block.length) continue;
     const label = fitBlock(block, picker, f.name);

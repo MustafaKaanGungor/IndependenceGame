@@ -69,7 +69,7 @@ export class MapRenderer {
     this.refreshProvinceColor(id);
   }
 
-  /** Draw the borders for which `isFrontier` is true like country borders (e.g. between factions). */
+  /** Draw a firmer line on the borders for which `isFrontier` is true (between factions). */
   setFrontiers(isFrontier: (border: BorderData) => boolean): void {
     for (const l of this.frontierLines) {
       this.scene.remove(l);
@@ -82,7 +82,10 @@ export class MapRenderer {
       if (!isFrontier(b)) continue;
       for (const [x1, y1, x2, y2] of b.segments) segs.push(x1, y1, 0, x2, y2, 0);
     }
-    this.frontierLines = segs.length ? this.makeCountryBorder(segs) : [];
+    // A plain thin line: the red band is only for the edge of the playable area.
+    this.frontierLines = segs.length
+      ? [this.makeLines(segs, { color: MAP_STYLE.frontierBorder, width: 1.8, opacity: 0.85, order: LAYER.borders })]
+      : [];
     if (this.resolution) for (const l of this.frontierLines) l.material.resolution.copy(this.resolution);
   }
 
@@ -150,15 +153,9 @@ export class MapRenderer {
     const countries: number[] = [];
     for (const [x1, y1, x2, y2] of this.data.countryBorders) countries.push(x1, y1, 0, x2, y2, 0);
     this.makeLines(internal, { color: MAP_STYLE.internalBorder, width: 1, opacity: 0.75, order: LAYER.borders });
-    this.makeCountryBorder(countries);
-  }
-
-  /** A soft wide band under a firm line, like an old atlas. */
-  private makeCountryBorder(segs: number[]): LineSegments2[] {
-    return [
-      this.makeLines(segs, { color: MAP_STYLE.countryBorderBand, width: 6, opacity: 0.25, order: LAYER.borders }),
-      this.makeLines(segs, { color: MAP_STYLE.frontierBorder, width: 1.8, opacity: 0.9, order: LAYER.borders }),
-    ];
+    // Edge of the playable area: a soft wide band under a firm line, like an old atlas.
+    this.makeLines(countries, { color: MAP_STYLE.countryBorderBand, width: 6, opacity: 0.25, order: LAYER.borders });
+    this.makeLines(countries, { color: MAP_STYLE.frontierBorder, width: 1.8, opacity: 0.9, order: LAYER.borders });
   }
 
   private buildCoast(): void {
